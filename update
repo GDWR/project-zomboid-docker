@@ -21,7 +21,20 @@ for dir in "$SERVER_PATH" "$DATA_PATH"; do
         fi
 done
 
-# Path inside the container to `steamcmd`, I wish it was just in PATH...
-STEAMCMD_PATH=/home/steam/steamcmd/steamcmd.sh
-docker compose run --rm project-zomboid $STEAMCMD_PATH +runscript /steamcmd-script
+# SteamCMD frequently fails on initial runs, it seems that subsequent runs are more likely to succeed.
+# Recreating and removing the container for subsequent runs has a low success rate relative to reusing container.
+if ! docker compose run --rm project-zomboid -c '
+        for attempt in 1 2 3; do
+                echo "SteamCMD attempt $attempt of 3"
+                /home/steam/steamcmd/steamcmd.sh +runscript /steamcmd-script | tee /tmp/steamcmd.log
+                if grep -q "Success! App .380870." /tmp/steamcmd.log && [ -f /opt/server/start-server.sh ]; then
+                        exit 0
+                fi
+                sleep 5
+        done
+        exit 1
+'; then
+        echo 'ERROR: Project Zomboid server update failed, see the output above.' >&2
+        exit 1
+fi
 echo 'Project Zomboid server updated. Run `docker compose up` to start the server'
